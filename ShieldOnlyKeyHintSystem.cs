@@ -58,6 +58,38 @@ internal static class ShieldOnlyKeyHintSystem
         return combatGroup || (_preparedState.PreserveWeaponHints && vanillaVisible);
     }
 
+    // Valheim selects the active group before disabling the others. Keep that
+    // single selection so shield-only hints never reactivate a disabled hierarchy.
+    internal static GameObject? FilterCombatHintSelection(GameObject? selected, KeyHints hints)
+    {
+        if (!ReferenceEquals(_preparedOwner, hints) || !_preparedVisible)
+        {
+            return selected;
+        }
+
+        if (ReferenceEquals(selected, null))
+        {
+            return hints.m_combatHints;
+        }
+
+        if (!ReferenceEquals(selected, hints.m_combatHints))
+        {
+            // A native non-combat group wins if the prepared state is stale or
+            // another mod selected a different UI context during this update.
+            _preparedVisible = false;
+        }
+
+        return selected;
+    }
+
+    internal static void SuppressCombatHints(KeyHints hints)
+    {
+        if (ReferenceEquals(_preparedOwner, hints))
+        {
+            _preparedVisible = false;
+        }
+    }
+
     internal static void UpdateKeyHint(KeyHints hints, bool originalRan)
     {
         if (hints == null)
@@ -433,19 +465,66 @@ internal static class KeyHintsAwakeShieldOnlyPatch
 [HarmonyPatch(typeof(KeyHints), "UpdateHints")]
 internal static class KeyHintsUpdateShieldOnlyPatch
 {
+    private static string? _contractFailure;
+    private static bool _reportedContractFailure;
+
     [HarmonyPriority(Priority.First)]
     private static void Prefix(KeyHints __instance)
     {
+        if (_contractFailure != null)
+        {
+            if (!_reportedContractFailure)
+            {
+                // Transpilers can run again when another mod changes the patch
+                // chain. Clean up existing cells at the next main-thread update.
+                ShieldOnlyKeyHintSystem.Dispose();
+                CaptainValheimPlugin.ModLogger.LogWarning(
+                    $"Shield key hints disabled because the game's hint update is unsupported: {_contractFailure}");
+                _reportedContractFailure = true;
+            }
+
+            return;
+        }
+
         ShieldOnlyKeyHintSystem.PrepareKeyHintUpdate(__instance);
     }
 
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
+        List<CodeInstruction> source = new(instructions);
+        try
+        {
+            List<CodeInstruction> result = RewriteInstructions(source);
+            _contractFailure = null;
+            _reportedContractFailure = false;
+            return result;
+        }
+        catch (InvalidOperationException exception)
+        {
+            // Validation happens before mutating any input instruction. Keep the
+            // entire native update and disable only our optional hint display.
+            _contractFailure = exception.Message;
+            return source;
+        }
+    }
+
+    private static List<CodeInstruction> RewriteInstructions(IEnumerable<CodeInstruction> instructions)
+    {
         MethodInfo setActive = typeof(GameObject).GetMethod(nameof(GameObject.SetActive), [typeof(bool)])!;
         MethodInfo filter = typeof(ShieldOnlyKeyHintSystem).GetMethod(nameof(ShieldOnlyKeyHintSystem.FilterCombatHintVisibility), BindingFlags.Static | BindingFlags.NonPublic)!;
+        MethodInfo selectionFilter = typeof(ShieldOnlyKeyHintSystem).GetMethod(nameof(ShieldOnlyKeyHintSystem.FilterCombatHintSelection), BindingFlags.Static | BindingFlags.NonPublic)!;
+        MethodInfo suppress = typeof(ShieldOnlyKeyHintSystem).GetMethod(nameof(ShieldOnlyKeyHintSystem.SuppressCombatHints), BindingFlags.Static | BindingFlags.NonPublic)!;
+        MethodInfo disableAll = typeof(KeyHints).GetMethod("DisableAll", BindingFlags.Instance | BindingFlags.NonPublic, null, Type.EmptyTypes, null)
+                                ?? throw new InvalidOperationException("KeyHints.DisableAll() is missing.");
+        MethodInfo disableAllExcept = typeof(KeyHints).GetMethod("DisableAllExcept", BindingFlags.Instance | BindingFlags.NonPublic, null, [typeof(GameObject)], null)
+                                      ?? throw new InvalidOperationException("KeyHints.DisableAllExcept(GameObject) is missing.");
+        if (disableAll.ReturnType != typeof(void) || disableAllExcept.ReturnType != typeof(void))
+        {
+            throw new InvalidOperationException("KeyHints group selection has an unexpected return type.");
+        }
+
         Dictionary<string, int> counts = new()
         {
-            [nameof(KeyHints.m_combatHints)] = 0,
             [nameof(KeyHints.m_bowDrawGP)] = 0,
             [nameof(KeyHints.m_bowDrawKB)] = 0,
             [nameof(KeyHints.m_primaryAttackGP)] = 0,
@@ -454,37 +533,141 @@ internal static class KeyHintsUpdateShieldOnlyPatch
             [nameof(KeyHints.m_secondaryAttackKB)] = 0
         };
         List<CodeInstruction> source = new(instructions);
-        List<CodeInstruction> result = new(source.Count + 45);
+        Dictionary<int, int> sites = new(); // 0: child, 1: group, 2: idle, 3: native hide/return
+        int groupSelections = 0;
+        int emptySelections = 0;
+        int hiddenSelections = 0;
+        HashSet<string> selectedGroups = new();
         for (int index = 0; index < source.Count; index++)
         {
             CodeInstruction instruction = source[index];
-            if (instruction.Calls(setActive) && index >= 3 &&
+            if (instruction.Calls(disableAllExcept))
+            {
+                string group = ValidateGroupSelection(source, index);
+                if (!selectedGroups.Add(group))
+                {
+                    throw new InvalidOperationException($"Duplicate KeyHints group selection: {group}.");
+                }
+                groupSelections++;
+                sites.Add(index, 1);
+            }
+            else if (instruction.Calls(disableAll))
+            {
+                if (index == 0 || source[index - 1].opcode != OpCodes.Ldarg_0)
+                {
+                    throw new InvalidOperationException("KeyHints.DisableAll() has an unexpected receiver.");
+                }
+
+                emptySelections++;
+                bool hidden = index + 1 < source.Count && source[index + 1].opcode == OpCodes.Ret;
+                if (hidden) hiddenSelections++;
+                sites.Add(index, hidden ? 3 : 2);
+            }
+            else if (instruction.Calls(setActive) && index >= 3 &&
                 source[index - 3].opcode == OpCodes.Ldarg_0 &&
                 source[index - 2].opcode == OpCodes.Ldfld &&
                 source[index - 2].operand is FieldInfo field && field.DeclaringType == typeof(KeyHints) &&
-                counts.ContainsKey(field.Name) && IsVisibilityLoad(source[index - 1]))
+                IsVisibilityLoad(source[index - 1]))
             {
-                counts[field.Name]++;
-                CodeInstruction owner = new(OpCodes.Ldarg_0);
-                owner.MoveLabelsFrom(instruction);
-                result.Add(owner);
-                result.Add(new CodeInstruction(field.Name == nameof(KeyHints.m_combatHints) ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0));
-                result.Add(new CodeInstruction(OpCodes.Call, filter));
+                if (field.Name == nameof(KeyHints.m_combatHints))
+                {
+                    throw new InvalidOperationException("KeyHints.UpdateHints contains an unexpected direct combat-group visibility write.");
+                }
+
+                if (counts.ContainsKey(field.Name))
+                {
+                    counts[field.Name]++;
+                    sites.Add(index, 0);
+                }
+            }
+
+            if (sites.ContainsKey(index) && instruction.blocks.Count != 0)
+            {
+                throw new InvalidOperationException("A KeyHints visibility call has an unexpected exception boundary.");
+            }
+        }
+
+        if (groupSelections != 7 || emptySelections != 2 || hiddenSelections != 1)
+        {
+            throw new InvalidOperationException($"Expected 7 group selections and 2 empty selections, found {groupSelections} and {emptySelections}.");
+        }
+
+        foreach (KeyValuePair<string, int> count in counts)
+        {
+            if (count.Value != 1)
+            {
+                throw new InvalidOperationException($"Expected 1 visibility write for KeyHints.{count.Key}, found {count.Value}.");
+            }
+        }
+
+        List<CodeInstruction> result = new(source.Count + 37);
+        for (int index = 0; index < source.Count; index++)
+        {
+            CodeInstruction instruction = source[index];
+            if (sites.TryGetValue(index, out int kind))
+            {
+                CodeInstruction first = new(kind == 2 ? OpCodes.Ldnull : OpCodes.Ldarg_0);
+                first.MoveLabelsFrom(instruction);
+                result.Add(first);
+                if (kind == 3)
+                {
+                    // Preserve the native hide/return gate even if another prefix
+                    // changed the player/UI state after our preparation prefix.
+                    result.Add(new CodeInstruction(OpCodes.Call, suppress));
+                }
+                else if (kind == 0)
+                {
+                    result.Add(new CodeInstruction(OpCodes.Ldc_I4_0));
+                    result.Add(new CodeInstruction(OpCodes.Call, filter));
+                }
+                else
+                {
+                    if (kind == 2)
+                    {
+                        result.Add(new CodeInstruction(OpCodes.Ldarg_0));
+                    }
+
+                    result.Add(new CodeInstruction(OpCodes.Call, selectionFilter));
+                    if (kind == 2)
+                    {
+                        instruction = new CodeInstruction(instruction.opcode, disableAllExcept);
+                    }
+                }
             }
 
             result.Add(instruction);
         }
 
-        foreach (KeyValuePair<string, int> count in counts)
+        return result;
+    }
+
+    private static string ValidateGroupSelection(List<CodeInstruction> source, int index)
+    {
+        bool FieldAt(int offset, string name) => index + offset >= 0 &&
+            source[index + offset].opcode == OpCodes.Ldfld &&
+            source[index + offset].operand is FieldInfo field &&
+            field.DeclaringType == typeof(KeyHints) && field.FieldType == typeof(GameObject) && field.Name == name;
+        if (index >= 3 && source[index - 3].opcode == OpCodes.Ldarg_0 && source[index - 2].opcode == OpCodes.Ldarg_0)
         {
-            int expected = count.Key == nameof(KeyHints.m_combatHints) ? 9 : 1;
-            if (count.Value != expected)
-            {
-                throw new InvalidOperationException($"Expected {expected} visibility writes for KeyHints.{count.Key}, found {count.Value}.");
-            }
+            foreach (string name in new[] { "m_radialHints", "m_buildUIHints", "m_buildHints", "m_barberHints", "m_fishingHints", "m_combatHints" })
+                if (FieldAt(-1, name)) return name;
         }
 
-        return result;
+        // Inventory is the sole ternary selection. Validate both receivers and
+        // branch destinations so an unrelated object on the stack is not filtered.
+        bool BranchTo(int from, int to, OpCode shortCode, OpCode longCode) =>
+            (source[index + from].opcode == shortCode || source[index + from].opcode == longCode) &&
+            source[index + from].operand is Label label && source[index + to].labels.Contains(label);
+        if (index >= 8 && source[index - 8].opcode == OpCodes.Ldarg_0 && IsVisibilityLoad(source[index - 7]) &&
+            BranchTo(-6, -2, OpCodes.Brtrue_S, OpCodes.Brtrue) &&
+            source[index - 5].opcode == OpCodes.Ldarg_0 && FieldAt(-4, "m_inventoryHints") &&
+            BranchTo(-3, 0, OpCodes.Br_S, OpCodes.Br) &&
+            source[index - 2].opcode == OpCodes.Ldarg_0 && FieldAt(-1, "m_inventoryWithContainerHints"))
+        {
+            return "inventory";
+        }
+
+        throw new InvalidOperationException("KeyHints.DisableAllExcept has an unsupported receiver or group-selection expression.");
     }
 
     private static bool IsVisibilityLoad(CodeInstruction instruction)
@@ -497,7 +680,10 @@ internal static class KeyHintsUpdateShieldOnlyPatch
 
     private static void Postfix(KeyHints __instance, bool __runOriginal)
     {
-        ShieldOnlyKeyHintSystem.UpdateKeyHint(__instance, __runOriginal);
+        if (_contractFailure == null)
+        {
+            ShieldOnlyKeyHintSystem.UpdateKeyHint(__instance, __runOriginal);
+        }
     }
 }
 

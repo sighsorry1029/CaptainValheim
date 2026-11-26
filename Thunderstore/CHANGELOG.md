@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2
+
+- Fixed a startup error on Valheim 1.0.30 when CaptainValheim added shield controls to the HUD. The error could also affect other mods that update the same key hints, including SecondaryAttacks.
+- Shield hints now follow the game's active HUD panel. If a future update changes how the game selects hints, CaptainValheim skips its custom hints so the rest of the mod can still load.
+- Shortened the README and kept all five shield technique demonstrations.
+- Updated the required BepInExPack to 5.4.2360. For multiplayer, update CaptainValheim on the server and all participating clients together.
+
 ## 1.1.1
 
 - Added optional Path of Valheiman compatibility. Acquired Shield Throw and Shield Strike nodes take priority for their attack inputs, and CaptainValheim hides the corresponding shield key hints.

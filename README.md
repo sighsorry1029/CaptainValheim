@@ -1,135 +1,68 @@
 # CaptainValheim
 
-Turns shields into active weapons. All you need is one shield. Shield strikes, throws, charges, projectile reflection, and block charges all follow real shield stats and blocking skill.
+Make your shield your main weapon. Strike, throw, charge, and counterattack with power drawn from your shield's stats and Blocking skill.
 
-![](https://i.ibb.co/zhPT15g1/shieldprimary.gif) <br>
+![A player striking an enemy with a shield](https://i.ibb.co/zhPT15g1/shieldprimary.gif)
 
-**Shield Primary Attack**  
-CaptainValheim lets a shield act as a real close-range weapon instead of only a defensive item. A primary shield strike uses the equipped shield's own block power, deflection force, stamina profile, and durability cost as the base, then applies the values from `CaptainValheim.yml`. That means a buckler, tower shield, and round shield can all feel different without needing separate hardcoded behavior.
+**Shield Strike** — Fight up close with your shield.
 
-![](https://i.ibb.co/bRWn3Vjt/richochetshield.gif) <br>
+![A thrown shield ricocheting between enemies](https://i.ibb.co/bRWn3Vjt/richochetshield.gif)
 
-**Shield Throw**  
-Throw your shield forward as a returning weapon. The throw can hit multiple targets, lose power through damage decay, search for nearby targets, and return after its lifetime expires. Damage, push force, target count, damage decay, ricochet search radius, flight lifetime, stamina cost, and durability cost can all be tuned, while the final result still scales from the shield you actually equipped.
+**Shield Throw** — Hit multiple enemies with a ricocheting shield that returns to you.
 
-With FearNoSpear, dropped thrown shields can only be auto-picked up by the thrower. Other players can still pick them up manually. Use the updated versions on participating clients. FearNoSpear is optional; without it, pickup behavior is unchanged. FearNoSpear does not change CaptainValheim's shield-return handling.
+![A player charging into enemies with a shield](https://i.ibb.co/ZpmyTscz/shieldbash.gif)
 
-Thrown shields retain the equipped visual prefab and style, including appearances applied by Armoire, through ricochets and the return flight. This only changes presentation; the original shield's stats and returned item are preserved. Peers without the cosmetic prefab display the original shield instead.
+**Shield Charge** — Rush forward to close the distance and push enemies back.
 
-![](https://i.ibb.co/ZpmyTscz/shieldbash.gif) <br>
+![Repeated blocks building a shield counterattack](https://i.ibb.co/35gghwtd/blockchargemain.gif)
 
-**Shield Charge**  
-Shield Charge turns your block into a forward burst that drives into enemies with shield-based damage and push force. It is useful for closing distance, interrupting enemies, or opening space in a crowd. Charge distance, speed, hit radius, cooldown, stamina cost, durability cost, damage factor, and push factor are configurable, and WarfareTweaks can read the shield-hit context when both mods are installed.
+**Block Charge** — Build charges with successful blocks and automatically counterattack when fully charged.
 
-![](https://i.ibb.co/35gghwtd/blockchargemain.gif) <br>
+![A shield reflecting a projectile](https://i.ibb.co/67qYbBwY/projectilereflect.gif)
 
-**Block Charge**  
-Valheim already contains a block-charge style counterattack, but it is effectively locked away for normal shield gameplay. CaptainValheim exposes and tunes that vanilla behavior so shields can use it intentionally. The mod can also provide fallback charge visuals for shields that do not have their own charge setup, making the feature usable across a wider range of shield prefabs.
+**Projectile Reflection** — Block eligible projectiles to send them back toward your aim.
 
-![](https://i.ibb.co/67qYbBwY/projectilereflect.gif) <br>
+## Getting started
 
-**Projectile Reflection**  
-Projectile Reflection rewards accurate blocking by letting guarded projectile hits bounce back instead of simply being absorbed. Reflection behavior scales with shield deflection and can be tuned separately from attacks, throws, and charges, so servers can decide how strong defensive projectile play should be without changing the rest of the shield kit.
+Install with a mod manager. For multiplayer, install CaptainValheim on the server and all participating clients.
 
-## Highlights
+Equip a shield and leave your right hand empty:
 
-- Gives every shield a configurable active combat kit through one synced YAML file.
-- Scales damage, push, stamina, and durability from the shield's actual stats instead of using one flat value for every shield.
-- Provides a global fallback so unlisted shields work immediately, while individual prefab overrides can tune special cases.
-- Syncs config through ServerSync for dedicated servers.
-- Lets servers independently allow Shield Charge, Block Charge, and Projectile Reflection with a one-handed melee weapon and a shield.
-- Adds a WarfareTweaks bridge so Warfare effects can recognize CaptainValheim shield hit contexts.
-- Keeps the mod focused on shields only, with no ranged, melee, or Blood Magic preset schema mixed in.
+| Action | Input |
+| --- | --- |
+| Shield Strike | Attack |
+| Shield Throw | Secondary Attack without blocking |
+| Shield Charge | Hold Block + Secondary Attack |
 
-## Shield Features
+These use your existing key bindings. Block Charge and Projectile Reflection activate while blocking.
 
-- `primaryAttack`: turns shield use into a direct shield strike with configurable damage, push, stamina, and durability factors.
-- `throw`: throws the shield, supports multiple targets, damage decay, search radius, lifetime scaling, and return behavior.
-- `charge`: sends the player forward with shield-based damage, push, hit radius, distance, speed, cooldown, and stamina tuning.
-- `reflect`: lets guarded projectile reflection scale from shield deflection.
-- `blockCharge`: enables and tunes Valheim's vanilla block-charge counterattack behavior, including support for shields missing charge visuals.
+Thrown shields return to your inventory and re-equip when your hands remain free. If your inventory is full, the shield drops into the world.
 
 ## Configuration
 
-CaptainValheim creates:
+The first launch creates two files in `BepInEx/config`:
 
-- `BepInEx/config/sighsorry.CaptainValheim.cfg`
-- `BepInEx/config/CaptainValheim.yml`
+- **`sighsorry.CaptainValheim.cfg`** — Server permissions, tooltip display, and pickup settings.
+- **`CaptainValheim.yml`** — Enable or tune each shield technique. `Global` applies to all shields; individual shield entries override only the values you specify.
 
-`Show Shield Tooltip` in the BepInEx config controls the extra CaptainValheim guidance appended to shield item tooltips. It defaults to `On` and is a client-only display setting that is not synchronized with the server.
+ServerSync synchronizes gameplay settings. Server admins control them while `Lock Configuration` is enabled.
 
-`Prevent Weapon Auto Equip While Shield Only` also defaults to `On` and is client-only. Automatically collected weapons stay in your inventory instead of changing your hands while you hold only a shield, or while a thrown shield is waiting to return to empty hands. Your own marked thrown weapons, including spears, retain the game's normal automatic re-equip opportunity; a newly found spear has no special exemption. Unmarked drops from earlier throws or custom throw systems are treated as ordinary loot. Manual pickups and equipment choices remain available. Set this option to `Off` to keep the game's usual pickup auto-equipping.
+With a **one-handed melee weapon and a shield**, Block Charge and Projectile Reflection are enabled by default. Servers can also enable Shield Charge. Strikes and throws always require an empty right hand.
 
-The `2 - Shield Actions With One-Handed Weapon` section contains three ServerSync settings. These follow the server's `Lock Configuration` setting:
+When Shield Charge is enabled for your equipment, Block + Secondary Attack is reserved for it, even during cooldown or when stamina is too low. Release Block to use the weapon's normal secondary attack.
 
-| Setting | Default | When enabled |
-| --- | --- | --- |
-| `Allow Shield Charge With One-Handed Weapon` | `Off` | Allows Block + Secondary Attack to charge while holding a one-handed melee weapon and a shield. |
-| `Allow Block Charge With One-Handed Weapon` | `On` | Allows blocking to build charges and release the counterattack with that equipment. |
-| `Allow Projectile Reflection With One-Handed Weapon` | `On` | Allows guarded projectile reflection with that equipment. |
+By default, automatically picked-up weapons stay in your inventory while you use only a shield, including while waiting for a thrown shield to return. Your own identified thrown weapons can still re-equip. Change `Prevent Weapon Auto Equip While Shield Only` to disable this protection.
 
-`Off` restricts that feature to an empty right hand. The shield must be equipped in the left hand, and the corresponding feature must also be enabled in `CaptainValheim.yml`. Bows, two-handed weapons, torches, and tools are not included. Shields still use their own damage and stamina settings; the right-hand weapon does not add its damage to shield techniques.
-
-When charge is allowed for the equipped shield and weapon, Block + Secondary Attack is reserved for shield charge. If a cooldown, stamina shortage, or another start condition prevents charging, the input does not fall through to the weapon's secondary attack. Without Block, the weapon's secondary attack remains available. Shield strikes and throws still require an empty right hand. Equipping an item that disallows block charge, or disabling block charge, clears any stored charges.
-
-The root `Global` block defines fallback behavior for all shields. Any shield prefab listed below `Global` inherits those defaults and only overrides the fields you write.
-
-Primary strikes, throws and Shield Charge soften high shield deflection before applying `pushFactor`: let `F = max(0, deflectionForce)`; use `F` up to 15, otherwise `sqrt(15 * F)`. Existing YAML values are kept and multiply this adjusted force. This reduces tower-shield attack push more than lower-force shields; actual knockback distance also depends on the target and terrain. Throw radius/lifetime, charge hit radius, projectile reflection, normal blocking and Block Charge keep their existing formulas.
-
-Example:
-
-```yml
-Global:
-  throw:
-    enabled: true
-    damageFactor: 0.80
-    targets: 3
-  charge:
-    enabled: true
-    cooldown: 10.0
-    distance: 4.0
-
-ShieldCarapaceBuckler:
-  throw:
-    damageFactor: 1.00
-    targets: 2
-  charge:
-    cooldown: 8.0
-```
-
-Set a mode block's `enabled: false` to disable that feature after inheritance.
-
-## Localization
-
-The package includes `CaptainValheim.English.yml` as a translation template. Copy it beside `CaptainValheim.dll`, translate only the values while keeping every key unchanged, and rename it to `CaptainValheim.<Valheim language>.yml`. For example, a Turkish translation must be named `CaptainValheim.Turkish.yml`.
-
-Save translation files as UTF-8, then restart Valheim or reselect the language after changing a file. Localization is client-local, so each player can use a different language file; missing files or values fall back to the built-in English text.
+English and Korean are built in. The package includes `CaptainValheim.English.yml` as a translation template.
 
 ## Compatibility
 
-- Works on dedicated servers through synced config.
-- Can pass shield hit context to WarfareTweaks so configured Warfare effects apply cleanly to shield attacks and shield charges.
-- Designed to coexist with SecondaryAttacks, which handles non-shield ranged, melee, bomb, staff, and Blood Magic behaviors.
+These integrations are optional:
 
-### Path of Valheiman
+- **Path of Valheiman:** Its available shield attacks and charge take priority where they overlap. A successful PoV projectile reflection prevents a second CaptainValheim reflection. Each mod keeps its own damage and return rules.
+- **Armoire:** Thrown shields keep their equipped cosmetic appearance through ricochets and the return flight.
+- **FearNoSpear:** Restricts automatic pickup of dropped thrown shields to their thrower. Other players can still pick them up manually.
+- **WarfareTweaks:** Lets configured Warfare effects recognize CaptainValheim shield hits.
+- **SecondaryAttacks:** Handles other weapon types alongside CaptainValheim.
 
-Path of Valheiman is optional. When both mods are installed, acquired Shield Throw and Shield Strike nodes take priority for their primary and secondary attack inputs. CaptainValheim hides the corresponding shield key hints. Acquiring Path of Valheiman's Shield Charge node gives it charge control through its own Block + Run input; CaptainValheim's charge remains available without that node. Both charge controllers are prevented from running together during node changes.
-
-A successful Path of Valheiman parry reflection takes priority over CaptainValheim reflection for that block. Eligible ordinary blocks and blocks where Path of Valheiman does not launch a reflected projectile retain CaptainValheim's existing reflection behavior.
-
-This integration coordinates action ownership. Each mod keeps its own damage formulas, block-charge effects, and item-return rules. It does not add Path of Valheiman's block-power bonuses, projectile chains, or Weapon Return handling to CaptainValheim attacks, or enable CaptainValheim's shield-only attacks with two shields. Supported integration methods are checked at startup without requiring a particular Path of Valheiman version; unavailable integration points are reported in the log.
-
-## Building
-
-Build against a local Valheim installation with BepInEx and the original game assemblies configured in `environment.props`. Private game members used by the mod are accessed explicitly through cached Harmony accessors.
-
-For normal development, build Debug and automatically copy the final merged plugin DLL into the configured Valheim plugins folder:
-
-```text
-dotnet build CaptainValheim.csproj -c Debug -p:DeployToGame=true
-```
-
-Use `-p:DeployToGame=false` to skip the game DLL copies. The legacy `SkipDeployment=true` option is still supported when `DeployToGame` is not specified. Debug builds do not update the release manifest or generate packages. Use Release only for an explicitly requested release; `SkipPackaging=true` skips its manifest update and Thunderstore/Nexus packages.
-
-## Github
-https://github.com/sighsorry1029/CaptainValheim
+[Shield techniques and settings](https://github.com/sighsorry1029/CaptainValheim/blob/main/SHIELD_SPECIALS.md) · [Default configuration](https://github.com/sighsorry1029/CaptainValheim/blob/main/Resources/Defaults/CaptainValheim.yml)

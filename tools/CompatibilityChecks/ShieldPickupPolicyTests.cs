@@ -3,13 +3,14 @@ using System.Runtime.CompilerServices;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
-// Actual mod helpers and original managed ItemData/ZDO storage; no Unity scene,
-// Harmony installation, ownership transfer, or end-to-end pickup simulation.
+// Actual mod helpers and original managed ItemData storage; original ZDO storage
+// is exercised only when its initializer does not need Unity native execution.
+// No Unity scene, Harmony installation, ownership transfer, or end-to-end pickup.
 internal static class ShieldPickupPolicyTests
 {
     private const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
 
-    internal static int Run(Assembly game, Assembly mod)
+    internal static int Run(Assembly game, Assembly mod, List<string> skippedManagedChecks)
     {
         int assertions = 0;
         void Check(bool condition, string message)
@@ -93,6 +94,20 @@ internal static class ShieldPickupPolicyTests
             Check(Current(weapon) == 11, "default drop cleanup is harmless after a skipped or already-cleaned scope");
         }
         finally { currentDrop.SetValue(null, originalDrop); }
+
+        using (var original = AssemblyDefinition.ReadAssembly(game.Location))
+        {
+            MethodDefinition? initializer = original.MainModule.GetType("ZDO").Methods.SingleOrDefault(m => m.Name == ".cctor");
+            if (initializer?.HasBody == true && initializer.Body.Instructions.Any(i =>
+                    i.Operand is MethodReference method && method.DeclaringType.FullName == "UnityEngine.Quaternion" && method.Name == "get_eulerAngles"))
+            {
+                // 1.0.30 initializes c_quaternionIdentity through a Unity ECall.
+                // Do not rewrite the original assembly or treat the six storage
+                // assertions below as passed in this managed-only test host.
+                skippedManagedChecks.Add("Shield pickup ZDO storage: 6 metadata read/precedence assertions not executed because original ZDO..cctor calls UnityEngine.Quaternion.get_eulerAngles (Unity native runtime required).");
+                return assertions;
+            }
+        }
 
         Type zdoType = game.GetType("ZDO", true)!, idType = game.GetType("ZDOID", true)!;
         Type storage = game.GetType("ZDOExtraData", true)!;
